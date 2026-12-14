@@ -1,0 +1,87 @@
+---
+- name: Deploy the authentication application
+  hosts: app
+  become: true
+  vars:
+    app_dir: /opt/auth-app
+    jwt_secret: "{{ lookup('env', 'JWT_SECRET') }}"
+
+  tasks:
+    - name: Require a JWT secret from the environment
+      ansible.builtin.assert:
+        that:
+          - jwt_secret | length > 15
+        fail_msg: >-
+          Export JWT_SECRET (at least 16 characters) before running this playbook.
+          Do not commit it. The MongoDB connection string is not used here;
+          Docker Compose starts a local MongoDB service.
+
+    - name: Install Docker on Debian-family hosts
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+          - tar
+        state: present
+        update_cache: true
+      when: ansible_os_family == "Debian"
+
+    - name: Check that Docker is installed
+      ansible.builtin.command: docker --version
+      changed_when: false
+
+    - name: Check that Docker Compose v2 is installed
+      ansible.builtin.command: docker compose version
+      changed_when: false
+
+    - name: Ensure the application directory exists
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Pack sources on the control node
+      ansible.builtin.command:
+        argv:
+          - tar
+          - --exclude=.git
+          - --exclude=node_modules
+          - --exclude=dist
+          - --exclude=coverage
+          - --exclude=.env
+          - -czf
+          - /tmp/auth-app.tgz
+          - -C
+          - "{{ playbook_dir }}/.."
+          - .
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+    - name: Copy the archive to the server
+      ansible.builtin.copy:
+        src: /tmp/auth-app.tgz
+        dest: /tmp/auth-app.tgz
+        mode: "0644"
+
+    - name: Unpack the application
+      ansible.builtin.unarchive:
+        src: /tmp/auth-app.tgz
+        dest: "{{ app_dir }}"
+        remote_src: true
+
+    - name: Write the runtime secret
+      ansible.builtin.copy:
+        dest: "{{ app_dir }}/.env"
+        mode: "0600"
+        content: |
+          JWT_SECRET={{ jwt_secret }}
+      no_log: true
+
+    - name: Build and start the stack
+      ansible.builtin.command: docker compose up -d --build
+      args:
+        chdir: "{{ app_dir }}"
+      changed_when: true

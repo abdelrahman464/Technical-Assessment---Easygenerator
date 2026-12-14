@@ -1,0 +1,20 @@
+node_modules/
+dist/
+build/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+.DS_Store
+.idea/
+.vscode/
+tmp/
+.turbo/
+
+# Secrets. Keep .env.example.
+.env
+.env.local
+.env.*.local
+ansible/inventory.ini
+*.retry
